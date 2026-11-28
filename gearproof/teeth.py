@@ -5,11 +5,45 @@ from scipy.ndimage import label
 from .colour import luminance_from_frame
 from .cover import summaries
 from .spatial import read_polygon
-from .values import InputError, integer, rounded, value_range
+from .values import InputError, integer, member, rounded, value_range
+
+
+CHOICE_MODES = (
+    ("wider_root", "Wider original root"),
+    ("even_inset", "Even left/right inset"),
+)
 
 
 def bright_threshold(params):
     return value_range(params.get("metal_light",.38),"Minimum visible metal light",.01,.95)
+
+
+def inset_limit(params):
+    return integer(params.get("max_inset_difference_px",4),"Allowed left/right inset difference",0,10000)
+
+
+def choice_mode(params):
+    return member(params.get("tooth_choice","wider_root"),[key for key,_ in CHOICE_MODES],"Tooth choice rule")
+
+
+def tooth_inset(tooth):
+    """Original-pixel inward shift of the tip row against the root row."""
+    left=tooth["tip"]["left"]-tooth["root"]["left"]
+    right=tooth["root"]["right"]-tooth["tip"]["right"]
+    return {"left_inset_px":left,"right_inset_px":right,
+            "inset_difference_px":abs(left-right),"inset_eligible":left>=0 and right>=0}
+
+
+def choose_tooth(candidates,mode,limit):
+    eligible=[item for item in candidates if item["inset"]["inset_eligible"]
+              and item["inset"]["inset_difference_px"]<=limit]
+    if not eligible:
+        return None,eligible
+    if mode=="even_inset":
+        chosen=min(eligible,key=lambda item:item["inset"]["inset_difference_px"])
+    else:
+        chosen=max(eligible,key=lambda item:item["root"]["width_px"])
+    return chosen,eligible
 
 
 def reference_rows(region,params):
@@ -57,7 +91,9 @@ def measured_teeth(frame,params):
         scale=frame.metadata.mm_per_pixel
         tip["width_um"]=rounded(tip["width_px"]*1000*scale,4)
         root["width_um"]=rounded(root["width_px"]*1000*scale,4)
-        selected.append({"label":int(ident),"tip":tip,"root":root,"original_pixels":int(count[ident])})
+        selected.append({"label":int(ident),"tip":tip,"root":root,
+                         "inset":tooth_inset({"tip":tip,"root":root}),
+                         "original_pixels":int(count[ident])})
     selected.sort(key=lambda item:item["root"]["left"])
     return vertices,region,light,original,labels,tips,roots,selected
 
@@ -70,16 +106,26 @@ def teeth_planes(light,original,labels,rows):
 
 def tooth_ledger(frame,params):
     vertices,region,light,native,labels,tip,root,candidates=measured_teeth(frame,params)
-    chosen=max(candidates,key=lambda item:item["root"]["width_px"],default=None)
-    guide={"root":chosen["root"],"tip":chosen["tip"],"grid":list(frame.shape),
+    mode=choice_mode(params)
+    limit=inset_limit(params)
+    chosen,eligible=choose_tooth(candidates,mode,limit)
+    mode_title=dict(CHOICE_MODES)[mode]
+    guide={"root":chosen["root"],"tip":chosen["tip"],"inset":chosen["inset"],"grid":list(frame.shape),
            "scale_mm":frame.metadata.mm_per_pixel} if chosen else None
     return {
         "title":"Tooth section ledger","annotation":vertices.tolist(),
-        "statistics":{"original_pixels":int(native.sum()),"listed_teeth":len(candidates),"tip_original_row":tip,"root_original_row":root,
-                      "widest_root_um":chosen["root"]["width_um"] if chosen else None},
+        "statistics":{"original_pixels":int(native.sum()),"listed_teeth":len(candidates),
+                      "eligible_teeth":len(eligible),"tip_original_row":tip,"root_original_row":root,
+                      "tooth_choice":mode,"tooth_choice_label":mode_title,
+                      "max_inset_difference_px":limit,
+                      "chosen_root_width_px":chosen["root"]["width_px"] if chosen else None,
+                      "chosen_root_um":chosen["root"]["width_um"] if chosen else None,
+                      "chosen_inset_difference_px":chosen["inset"]["inset_difference_px"] if chosen else None},
         "teeth":[{"label":x["label"],"original_pixels":x["original_pixels"],
-                  "tip":x["tip"],"root":x["root"]} for x in candidates],"guidance":guide,
-        "legend":"Records separate original tooth silhouettes in the marked crown sector. Each measured row is bounded by observed dark background.",
+                  "tip":x["tip"],"root":x["root"],"inset":x["inset"],
+                  "adopted":bool(chosen is not None and x["label"]==chosen["label"])} for x in candidates],
+        "guidance":guide,
+        "legend":"Records separate original tooth silhouettes in the marked crown sector. Each measured row is bounded by observed dark background. Inset is the original-pixel inward shift of the tip row against the root row; a saved tooth needs non-negative insets within the allowed left/right difference.",
     },teeth_planes(light,native,labels,candidates)
 
 

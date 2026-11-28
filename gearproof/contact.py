@@ -51,12 +51,22 @@ def witness_check(frame,params):
     bands=[]
     for first,end in zip(spans[::2],spans[1::2],strict=True):
         bands.append({"first":[int(first),row],"last":[int(end)-1,row],"original_pixels":int(end-first)})
+    centre=(left+right)/2
+    crossing_bands=[band for band in bands if band["first"][0]<centre<band["last"][0]]
+    crosses_centre=bool(crossing_bands)
+    centre_columns=[column for column in range(left,right+1)
+                    if column==centre or column<centre<column+1]
+    missing_at_centre=[int(column) for column in centre_columns if not frame.valid[row,column]]
+    missing_columns=int((expected & ~frame.valid)[row].sum())
     return {
         "title":"Tooth witness check","annotation":[[left,row],[right,row]],
         "statistics":{"expected_pixels":int(expected.sum()),"observed_pixels":int(measured.sum()),
                       "dye_pixels":int(contact.sum()),"observed_coverage":share(measured.sum(),expected.sum()),
-                      "dye_fraction":share(contact.sum(),measured.sum()),"dye_bands":len(bands)},
-        "contact_bands":bands,"legend":"Reports original measured red witness dye inside the selected tooth root row.",
+                      "dye_fraction":share(contact.sum(),measured.sum()),"dye_bands":len(bands),
+                      "root_centre_x":rounded(centre,3),"crosses_root_centre":crosses_centre,
+                      "centre_missing_scan":bool(missing_at_centre),"missing_scan_pixels":missing_columns},
+        "contact_bands":bands,
+        "legend":"Reports original measured red witness dye inside the selected tooth root row. A centre crossing needs one continuous original dye band reaching both sides of the saved root centre axis; a missing scan near the axis keeps the original dye segments separate.",
     },{"main":np.where(measured,signal,np.nan),"support":measured,"selection":contact,"uncertain":expected&~frame.valid}
 
 

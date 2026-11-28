@@ -32,7 +32,7 @@ class Operation:
 
 TOOLS = OrderedDict([
     ("tooth-ledger", Operation("Tooth section ledger", "Tooth sections", 1, 1, "polygon", teeth.tooth_ledger,
-                               {"metal_light":.38,"minimum_tooth_pixels":8}, "selection", "µm")),
+                               {"metal_light":.38,"minimum_tooth_pixels":8,"tooth_choice":"wider_root","max_inset_difference_px":4}, "selection", "µm")),
     ("tooth-profile", Operation("Original tooth width profile", "Tooth sections", 1, 1, "polygon", teeth.row_widths,
                                 {"metal_light":.38,"minimum_tooth_pixels":8}, "selection", "pixels")),
     ("root-pitch", Operation("Projected root pitch", "Tooth sections", 1, 1, "polygon", teeth.tooth_pitch,

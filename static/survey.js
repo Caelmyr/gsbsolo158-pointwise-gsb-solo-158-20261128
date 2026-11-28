@@ -11,6 +11,7 @@ const labels = {
   metal_light:"Metal light cutoff", minimum_tooth_pixels:"Minimum tooth pixels",
   dye_cutoff:"Red witness cutoff", nominal_pitch_um:"Reference pitch (µm)",
   tip_row:"Tip row, original image", root_row:"Root row, original image",
+  tooth_choice:"Tooth choice rule", max_inset_difference_px:"Allowed inset difference (px)",
   maximum_bore_light:"Bore light ceiling", minimum_rim_light:"Minimum rim light",
   descriptor:"Image cue", radius:"Sampling radius (px)", gain_limit:"Maximum channel gain",
   max_conflict:"Maximum luminance difference", delta_light:"Luminance change limit",
@@ -256,9 +257,13 @@ async function listSpots() {
 }
 function configureField(key, initial) {
   const label = make("label", itemLabel(key), "field");
-  const options = {descriptor:["blue_trace","copper_tone","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes)};
+  const options = {
+    descriptor:["blue_trace","copper_tone","shade"], model:["translation","rigid","affine"],
+    palette:Object.keys(palettes),
+    tooth_choice:[["wider_root","Wider original root"],["even_inset","Even left/right inset"]],
+  };
   const entry = options[key] ? make("select") : make("input");
-  if (options[key]) entry.append(...options[key].map(value => option(value,value)));
+  if (options[key]) entry.append(...options[key].map(value => option(Array.isArray(value) ? value[0] : value, Array.isArray(value) ? value[1] : value)));
   if (typeof initial === "number") {
     entry.type = "number";
     entry.step = "any";
