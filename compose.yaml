@@ -1,0 +1,15 @@
+name: gearproof-161
+services:
+  workbench:
+    build: .
+    image: gearproof-inspection:161
+    init: true
+    network_mode: bridge
+    ports:
+      - "127.0.0.1:${GEARPROOF_PORT:-8211}:8080"
+    environment:
+      GEARPROOF_DATA: /data
+    volumes:
+      - survey-evidence:/data
+volumes:
+  survey-evidence:
