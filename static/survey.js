@@ -17,7 +17,13 @@ const labels = {
   footprint_px:"Search footprint (px)", minimum_pixels:"Minimum pixels", reference_area_mm2:"Known area (mm²)",
   magenta_floor:"Copper tone colour cue", cyan_floor:"Cyan contrast", threshold_margin:"Cue ambiguity",
   minimum_clearance_mm:"Minimum image margin (mm)", maximum_blue_trace_cue:"Maximum blue trace cue",
+  grid_unit:"Oil unit per grid", half_grid:"Half-grid allowance (grids)", target_oil:"Target oil per tooth",
+  p_min:"Pressure factor lower", p_max:"Pressure factor upper", x_min:"Tongue position lower", x_max:"Tongue position upper",
+  lock_side:"Locked guaranteed branch", mark_rgb_tolerance:"Mark RGB euclid tolerance",
+  mark_channel_tolerance:"Mark RGB channel tolerance", lock_x:"Locked tongue x (optional)",
 };
+const oilStatusText = {signed:"签收 · Verify signed", rejected:"退回 · Rejected", pending:"待补 · Pending supplement"};
+const oilSideText = {left:"左齿面 left (x)", right:"右齿面 right (1−x)", both:"两边 both"};
 const palettes = {
   relief:"linear-gradient(90deg,#1a2632,#315856,#769071,#d2bd83,#fcf0ca)",
   icefire:"linear-gradient(90deg,#0a2953,#61b4de,#f5f6f1,#bb3a45,#5b0a21)",
@@ -256,9 +262,14 @@ async function listSpots() {
 }
 function configureField(key, initial) {
   const label = make("label", itemLabel(key), "field");
-  const options = {descriptor:["blue_trace","copper_tone","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes)};
+  const options = {descriptor:["blue_trace","copper_tone","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes), lock_side:["left","right"]};
   const entry = options[key] ? make("select") : make("input");
-  if (options[key]) entry.append(...options[key].map(value => option(value,value)));
+  if (options[key]) {
+    for (const value of options[key]) {
+      const item = option(value, key === "lock_side" ? (value === "left" ? "left · 保左齿面，锁 x≈0.70" : "right · 保右齿面，锁 x≈0.30") : value);
+      entry.append(item);
+    }
+  }
   if (typeof initial === "number") {
     entry.type = "number";
     entry.step = "any";
@@ -279,6 +290,12 @@ function updateFields() {
     none:"Click a pixel for a RGB reading.",
   };
   element("drawing-instructions").textContent = instructions[tool.drawing];
+  if (operation() === "oil-distribution-order") {
+    element("drawing-instructions").textContent =
+      "GP-158 三尺沿原行 36/51/66、原列 20–137；台号标 (21,86)、供油标记 (138,86) 已按教学台内置。" +
+      "选好保支路后直接 Preview 核对 13/13/102 等读数，再 Save finding 存成可反复用的分油单；" +
+      "回照在 Saved findings 的分油单里 Verify finding。";
+  }
   element("parameter-fields").replaceChildren(...Object.entries(tool.defaults).map(([field, value]) => configureField(field,value)));
   element("advanced").value = "";
   updateSavedToothField();
@@ -531,6 +548,7 @@ async function showFinding(id) {
   reportData(element("saved-data"), data.report);
   updateEvidenceLinks();
   paintFindings();
+  initOilPanel(data);
 }
 function updateEvidenceLinks() {
   const id = state.active?.id;
@@ -617,6 +635,16 @@ click("export-field-sheet",async () => {
   if (!response.ok) throw new Error((await response.json()).error);
   await saveDownload(response,"gearproof-field-sheet.pdf");
 });
+on("oil-return-source","change",applyOilSourceMode);
+on("oil-return-capture","change",() => loadOilReturnPreview().catch(error => oilNotice(error.message,true)));
+on("oil-return-photo","change",() => loadOilReturnPreview().catch(error => oilNotice(error.message,true)));
+on("oil-return-image","load",sizeOilCanvas);
+on("oil-return-canvas","click",event => { const point = oilPointer(event); if (point) oilPick(point); });
+on("oil-mark-bench","click",() => setOilActiveMark("bench"));
+on("oil-mark-supply","click",() => setOilActiveMark("supply"));
+for (const id of ["oil-bench-x","oil-bench-y","oil-supply-x","oil-supply-y"]) on(id,"input",drawOilOverlay);
+click("oil-verify-run",runOilVerify);
+click("open-oil-demo",openOilDemo);
 submit("batch-form",async () => {
   if (!state.survey) throw new Error("Open the target survey first.");
   const form = element("batch-form");
@@ -686,6 +714,367 @@ click("restore-exchange",async () => {
   await loadSurvey(data.survey.id);
   notice("Restored " + data.results + " findings for independent review.");
 });
+/* ---------------- Oil distribution order (分油单) ---------------- */
+const oil = { activeMark: "bench", source: "capture", objectURL: null, order: null };
+
+function oilNotice(text, error = false) {
+  const node = element("oil-verify-notice");
+  node.textContent = text;
+  node.classList.toggle("error", error);
+}
+function oilCoord(id) {
+  const value = Number(element(id).value);
+  return Number.isFinite(value) ? value : null;
+}
+function oilCard(title, value, sub) {
+  const card = make("div", undefined, "oil-card");
+  card.append(make("strong", value), make("small", title + (sub ? " · " + sub : "")));
+  return card;
+}
+function renderOilSummary(report) {
+  const decision = report.decision || {};
+  const stats = report.statistics || {};
+  const promised = (decision.promised_sides || []).map(side => oilSideText[side] || side).join(" / ");
+  const target = decision.target_oil ?? stats.target_oil ?? 0.25;
+  const worst = stats.worst_promised_oil ?? decision.guarantees?.[decision.promised_sides?.[0]]?.worst_amount;
+  const cards = [
+    oilCard("Locked tongue x · 锁定实位", Number(decision.lock_x ?? "—").toFixed(2), "range 0.20–0.80"),
+    oilCard("Promised branch · 承诺支路", promised || "—", "target " + target + " units"),
+    oilCard("Worst promised oil · 全压力最坏", worst === undefined ? "—" : Number(worst).toFixed(4), "P min 0.85"),
+    oilCard("Original grids L/R/B", [stats.left_grids, stats.right_grids, stats.bypass_grids].join(" / "), "1 grid = 0.01"),
+    oilCard("Joint adoption · 联立采用", "x " + stats.joint_tongue_x + " · P " + stats.pressure_factor_P, "one x, one P"),
+    oilCard("Both guaranteed · 两边都保", decision.both_guaranteed ? "Yes" : "No — single lock", "full envelope"),
+  ];
+  const rationale = make("div", decision.rationale_zh || report.commitment?.rationale_zh || "", "oil-rationale");
+  const target2 = element("oil-order-summary");
+  target2.replaceChildren(...cards, rationale);
+}
+function initOilPanel(data) {
+  const panel = element("oil-order-panel");
+  const isOil = data.operation === "oil-distribution-order" && data.report?.order_kind === "oil-distribution-order";
+  panel.hidden = !isOil;
+  if (!isOil) return;
+  oil.order = data;
+  renderOilSummary(data.report);
+  element("oil-sheet-link").href = resURL(data.id, "oil-sheet.png");
+  const select = element("oil-return-capture");
+  select.replaceChildren(option("", "Choose an imported return photo…"),
+    ...state.captures.map(item => option(item.id, item.measurement.name + " · " + item.width + "×" + item.height)));
+  const marks = data.report.geometry?.marks || {};
+  element("oil-bench-x").value = marks.bench?.point?.[0] ?? 21;
+  element("oil-bench-y").value = marks.bench?.point?.[1] ?? 86;
+  element("oil-supply-x").value = marks.supply?.point?.[0] ?? 138;
+  element("oil-supply-y").value = marks.supply?.point?.[1] ?? 86;
+  if (!element("oil-reviewer").value) element("oil-reviewer").value = element("reviewer").value || "";
+  element("oil-verify-result").replaceChildren();
+  oilNotice("");
+  setOilActiveMark("bench");
+  applyOilSourceMode();
+  loadOilHistory(data.id);
+}
+function setOilActiveMark(key) {
+  oil.activeMark = key;
+  element("oil-mark-bench").classList.toggle("active", key === "bench");
+  element("oil-mark-supply").classList.toggle("active", key === "supply");
+  drawOilOverlay();
+}
+function applyOilSourceMode() {
+  oil.source = element("oil-return-source").value;
+  element("oil-capture-choice").hidden = oil.source !== "capture";
+  element("oil-upload-choice").hidden = oil.source !== "upload";
+  loadOilReturnPreview().catch(err => oilNotice(err.message, true));
+}
+async function loadOilReturnPreview() {
+  const img = element("oil-return-image");
+  const hint = element("oil-viewer-hint");
+  if (oil.source === "upload") {
+    const file = element("oil-return-photo").files[0];
+    if (!file) {
+      img.removeAttribute("src");
+      element("oil-return-canvas").width = 0; element("oil-return-canvas").height = 0;
+      drawOilOverlay();
+      hint.textContent = "Choose a return photo to read its three rulers.";
+      return;
+    }
+    if (oil.objectURL) URL.revokeObjectURL(oil.objectURL);
+    oil.objectURL = URL.createObjectURL(file);
+    img.src = oil.objectURL;
+    hint.textContent = "Local preview · " + file.name + " — click the bench and supply marks.";
+    return;
+  }
+  const cid = element("oil-return-capture").value;
+  if (!cid) {
+    img.removeAttribute("src");
+    element("oil-return-canvas").width = 0; element("oil-return-canvas").height = 0;
+    drawOilOverlay();
+    hint.textContent = "Choose an imported return photo to read its three rulers.";
+    return;
+  }
+  const item = state.captures.find(capture => capture.id === cid);
+  const response = await fetch(capURL(cid, "view.png") + "?view=original");
+  if (!response.ok) throw new Error("The return photo could not be displayed.");
+  const blob = await response.blob();
+  if (oil.objectURL) URL.revokeObjectURL(oil.objectURL);
+  oil.objectURL = URL.createObjectURL(blob);
+  img.src = oil.objectURL;
+  hint.textContent = (item?.measurement.name || cid) + " · " + (item ? item.width + "×" + item.height : "") +
+    " — click the two identity marks (coordinates prefilled from the order).";
+}
+function sizeOilCanvas() {
+  const img = element("oil-return-image");
+  const canvas = element("oil-return-canvas");
+  if (img.naturalWidth && img.naturalHeight) {
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+  }
+  drawOilOverlay();
+}
+function drawOilOverlay() {
+  const canvas = element("oil-return-canvas");
+  const img = element("oil-return-image");
+  if (!canvas.width || !img.naturalWidth) return;
+  const context = canvas.getContext("2d");
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  const geometry = oil.order?.report?.geometry;
+  if (geometry) {
+    const colours = { left: "#7fd0ff", right: "#ffd479", bypass: "#b6f0a8" };
+    context.lineWidth = Math.max(1, canvas.width / 158);
+    context.font = Math.max(7, canvas.width / 22) + "px sans-serif";
+    for (const spec of geometry.rulers || []) {
+      const y = spec.row;
+      context.strokeStyle = colours[spec.key] || "#ffffff";
+      context.beginPath();
+      context.moveTo(spec.zero[0], y + 0.5);
+      context.lineTo(spec.col_end, y + 0.5);
+      context.stroke();
+      context.fillStyle = colours[spec.key] || "#ffffff";
+      context.fillText(spec.key, spec.col_end - 26, y - 2);
+    }
+  }
+  const marks = [
+    ["bench", Number(element("oil-bench-x").value), Number(element("oil-bench-y").value), "#44609e"],
+    ["supply", Number(element("oil-supply-x").value), Number(element("oil-supply-y").value), "#e29e28"],
+  ];
+  for (const [key, x, y, colour] of marks) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    context.strokeStyle = colour;
+    context.lineWidth = Math.max(1.5, canvas.width / 120);
+    context.beginPath();
+    context.arc(x, y, Math.max(3, canvas.width / 40), 0, Math.PI * 2);
+    context.stroke();
+    context.fillStyle = colour;
+    context.beginPath();
+    context.arc(x, y, Math.max(1.5, canvas.width / 90), 0, Math.PI * 2);
+    context.fill();
+    if (oil.activeMark === key) {
+      context.strokeStyle = "#ffffff";
+      context.beginPath();
+      context.arc(x, y, Math.max(5, canvas.width / 26), 0, Math.PI * 2);
+      context.stroke();
+    }
+  }
+}
+function oilPointer(event) {
+  const canvas = element("oil-return-canvas");
+  const img = element("oil-return-image");
+  const bounds = canvas.getBoundingClientRect();
+  if (!bounds.width || !img.naturalWidth) return null;
+  const x = Math.max(0, Math.min(img.naturalWidth - 1, Math.floor((event.clientX - bounds.left) * img.naturalWidth / bounds.width)));
+  const y = Math.max(0, Math.min(img.naturalHeight - 1, Math.floor((event.clientY - bounds.top) * img.naturalHeight / bounds.height)));
+  return [x, y];
+}
+function oilPick(point) {
+  const key = oil.activeMark;
+  element("oil-" + key + "-x").value = point[0];
+  element("oil-" + key + "-y").value = point[1];
+  drawOilOverlay();
+  setOilActiveMark(key === "bench" ? "supply" : "bench");
+}
+function oilTable(columns, rows) {
+  const table = make("table", undefined, "oil-check-table");
+  const head = make("tr");
+  for (const col of columns) head.append(make("th", col.title));
+  table.append(head);
+  for (const row of rows.slice(0, 60)) {
+    const tr = make("tr");
+    for (const col of columns) {
+      const cell = make("td");
+      const value = col.render ? col.render(row) : row[col.key];
+      if (value instanceof Node) cell.append(value);
+      else cell.textContent = value === null || value === undefined ? "—" : String(value);
+      if (col.className) cell.className = col.className(row);
+      tr.append(cell);
+    }
+    table.append(tr);
+  }
+  return table;
+}
+function verdictBadge(status) {
+  const badge = make("span", oilStatusText[status] || status, "oil-badge " + status);
+  return badge;
+}
+function renderOilVerdict(verdict, record) {
+  const target = element("oil-verify-result");
+  target.replaceChildren();
+  const box = make("div", undefined, "oil-verdict " + verdict.status);
+  box.append(verdictBadge(verdict.status), make("p", verdict.headline, "oil-headline"));
+  if (verdict.pending_reasons?.length) box.append(make("p", "待补原因：" + verdict.pending_reasons.join("；"), "oil-warn"));
+  if (verdict.rejection_reasons?.length) box.append(make("p", "退回项：" + verdict.rejection_reasons.join("；"), "oil-bad"));
+
+  const marks = verdict.checks?.marks || {};
+  if (Object.keys(marks).length) {
+    box.append(make("h4", "两标 RGB 核对（原始照片实标）"));
+    box.append(oilTable([
+      { title: "Mark", key: "label" },
+      { title: "Clicked", render: row => row.used_point.join(",") },
+      { title: "Original RGB", render: row => (row.reference?.centre_rgb || row.reference?.median_rgb || []).join("/") },
+      { title: "This photo RGB", render: row => (row.current?.centre_rgb || row.current?.median_rgb || []).join("/") },
+      { title: "ΔE / maxCh", render: row => `${row.comparison.euclidean ?? "—"} / ${row.comparison.max_channel ?? "—"}` },
+      { title: "Result", className: row => row.comparison.match ? "oil-ok" : "oil-bad",
+        render: row => row.comparison.match ? "match" : "MISMATCH" },
+    ], Object.values(marks)));
+  }
+
+  const rulers = verdict.checks?.rulers || [];
+  if (rulers.length) {
+    box.append(make("h4", "三条尺本次重读（实际红段与空格）"));
+    box.append(oilTable([
+      { title: "Ruler", key: "label" },
+      { title: "Row", key: "row" },
+      { title: "Red grids", key: "grids" },
+      { title: "Oil", key: "recorded_oil" },
+      { title: "Half-grid interval", render: row => `[${row.amount_interval?.[0]}, ${row.amount_interval?.[1]}]` },
+      { title: "First empty col", render: row => row.first_empty?.col ?? "—" },
+      { title: "First empty signal", render: row => row.first_empty?.signal ?? "—" },
+      { title: "Read", className: row => row.determinate ? "oil-ok" : "oil-warn",
+        render: row => row.determinate ? "determinate" : (row.problem || "indeterminate") },
+    ], rulers));
+  }
+
+  const joint = verdict.checks?.joint;
+  if (joint) {
+    const fit = joint.fit;
+    const region = joint.compatible || {};
+    box.append(make("h4", "三尺联立（同一 x、同一 P）"));
+    box.append(make("p",
+      `Compatible x ∈ [${region.x_range?.[0] ?? "—"}, ${region.x_range?.[1] ?? "—"}], ` +
+      `P ∈ [${region.p_range?.[0] ?? "—"}, ${region.p_range?.[1] ?? "—"}]; ` +
+      (fit ? `joint fit x=${fit.x}, P=${fit.P}, residual cost=${fit.cost}. ` : "") +
+      (region.feasible ? "single reality exists." : "NO shared (x, P) — evidence conflict."),
+      region.feasible ? "oil-ok" : "oil-bad"));
+    const commitment = verdict.checks?.commitment || {};
+    if (Object.keys(commitment).length) {
+      box.append(oilTable([
+        { title: "Promised branch", key: "side_zh" },
+        { title: "Target", key: "target_oil" },
+        { title: "Recorded oil", key: "recorded_oil" },
+        { title: "Worst compatible", key: "worst_compatible_model_amount" },
+        { title: "Every reality meets", className: row => row.meets_commitment_for_every_compatible_reality ? "oil-ok" : "oil-bad",
+          render: row => row.meets_commitment_for_every_compatible_reality ? "YES" : "NO" },
+      ], Object.values(commitment)));
+    }
+    const position = verdict.checks?.installed_position;
+    if (position) {
+      box.append(make("p",
+        `Order lock x=${position.order_lock_x}；this photo actual x≈${position.actual_x_fit ?? "—"}, ` +
+        `P≈${position.actual_P_fit ?? "—"}（现场允许在 ${position.allowed_x_range?.[0]}–${position.allowed_x_range?.[1]} 内换舌位，` +
+        `本次实况只由本次照片读出）。`, "oil-viewer-hint"));
+    }
+  }
+  if (record?.reviewer) {
+    box.append(make("p", `Recorded by ${record.reviewer} · ${longDate(record.created_at || verdict.analyzed_at)}`, "oil-viewer-hint"));
+  }
+  target.append(box);
+}
+async function runOilVerify() {
+  if (!state.active || state.active.operation !== "oil-distribution-order") return;
+  const reviewer = element("oil-reviewer").value.trim() || element("reviewer").value.trim();
+  if (!reviewer) {
+    oilNotice("Enter inspector initials before recording the verification.", true);
+    element("oil-reviewer").focus();
+    return;
+  }
+  const bench = [oilCoord("oil-bench-x"), oilCoord("oil-bench-y")];
+  const supply = [oilCoord("oil-supply-x"), oilCoord("oil-supply-y")];
+  if (bench.some(v => v === null) || supply.some(v => v === null)) {
+    oilNotice("Set both mark coordinates (click the marks or type integers).", true);
+    return;
+  }
+  const note = element("oil-note").value;
+  const button = element("oil-verify-run");
+  button.disabled = true;
+  oilNotice("Re-reading this return photo and checking marks / three rulers / commitment…");
+  try {
+    let payloadData;
+    if (oil.source === "upload") {
+      const file = element("oil-return-photo").files[0];
+      if (!file) throw new Error("Choose the return photo file first.");
+      const form = new FormData();
+      form.append("photo", file);
+      const support = element("oil-return-support").files[0];
+      if (support) form.append("support", support);
+      form.append("reviewer", reviewer);
+      form.append("note", note);
+      form.append("bench_point", JSON.stringify(bench));
+      form.append("supply_point", JSON.stringify(supply));
+      const response = await fetch(resURL(state.active.id, "oil-verify"), { method: "POST", body: form });
+      payloadData = await response.json();
+      if (!response.ok) throw new Error(payloadData.error || "The verification request failed.");
+    } else {
+      const captureId = element("oil-return-capture").value;
+      if (!captureId) throw new Error("Choose an imported return capture first (or switch to upload).");
+      payloadData = await fetchJSON(resURL(state.active.id, "oil-verify"),
+        json({ capture_id: captureId, reviewer, note, bench_point: bench, supply_point: supply }));
+    }
+    renderOilVerdict(payloadData.verdict, payloadData.verification);
+    oilNotice(payloadData.verdict.status_zh + "：" + payloadData.verdict.headline,
+      payloadData.verdict.status !== "signed");
+    await loadOilHistory(state.active.id);
+  } catch (error) {
+    oilNotice(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+async function loadOilHistory(resultId) {
+  const host = element("oil-verify-history");
+  host.replaceChildren();
+  try {
+    const data = await fetchJSON(resURL(resultId, "oil-verifications"));
+    if (!data.verifications.length) {
+      host.append(make("p", "No return verification recorded for this order yet.", "oil-viewer-hint"));
+      return;
+    }
+    for (const record of data.verifications) {
+      const item = make("button", undefined, "oil-history-item");
+      item.type = "button";
+      const head = make("div", undefined, "oil-hist-head");
+      head.append(verdictBadge(record.status),
+        make("strong", record.reviewer || "—"),
+        make("small", longDate(record.created_at)));
+      const detail = make("small", (record.note ? record.note + " · " : "") +
+        (record.verdict?.headline || ""));
+      item.append(head, detail);
+      item.addEventListener("click", () => {
+        host.querySelectorAll(".oil-history-item").forEach(node => node.setAttribute("aria-pressed", "false"));
+        item.setAttribute("aria-pressed", "true");
+        renderOilVerdict(record.verdict, record);
+        element("oil-verify-result").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+      host.append(item);
+    }
+  } catch (error) {
+    host.append(make("p", "History could not be loaded: " + error.message, "oil-bad"));
+  }
+}
+async function openOilDemo() {
+  notice("Opening the GP-158 oil bench…");
+  const survey = await fetchJSON("/api/workspaces/oil-demo", json({}));
+  await listSurveys();
+  await loadSurvey(survey.id);
+  notice("GP-158 oil bench ready: select “分油单 · Three-ruler oil order” in Contact witness and Save finding.");
+}
+
 async function boot() {
   const toolData = await fetchJSON("/api/tools");
   setTools(toolData.tools);

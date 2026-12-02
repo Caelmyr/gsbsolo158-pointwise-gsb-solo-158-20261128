@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import colour, colour_change, cover, contours, inlets, lineaments, coupons, mosaic, patch_grid, native_check, objects, optical_quality, contact, quality, reflectance, registration, render, routes, scale, teeth, texture, transects
+from . import colour, colour_change, cover, contours, inlets, lineaments, coupons, mosaic, patch_grid, native_check, objects, optical_quality, contact, oil_order, quality, reflectance, registration, render, routes, scale, teeth, texture, transects
 from .store import hash_data, json_text
 from .values import InputError, mapping, record_id, sequence
 
@@ -47,6 +47,12 @@ TOOLS = OrderedDict([
                                  {"dye_cutoff":.25,"cell_px":12}, "selection", "pixels")),
     ("witness-repeat", Operation("Repeat witness dye", "Repeat examination", 2, 2, "polygon", contact.contact_repeat,
                                   {"dye_cutoff":.25}, "selection", "relative red")),
+    ("oil-distribution-order", Operation("分油单 · Three-ruler oil order", "Contact witness", 1, 1, "none",
+                                         oil_order.order_report,
+                                         {"dye_cutoff":.25,"grid_unit":.01,"half_grid":.5,"target_oil":.25,
+                                          "p_min":.85,"p_max":1.15,"x_min":.20,"x_max":.80,
+                                          "lock_side":"left","mark_rgb_tolerance":60,"mark_channel_tolerance":45},
+                                         "selection", "oil units")),
     ("shaft-bore", Operation("Visible shaft bore regions", "Fixture inspection", 1, 1, "polygon", coupons.bore_openings,
                               {"maximum_bore_light":.13,"minimum_pixels":6}, "selection", "pixels")),
     ("fixture-rim", Operation("Fixture rim highlights", "Fixture inspection", 1, 1, "polygon", coupons.fixture_rim,

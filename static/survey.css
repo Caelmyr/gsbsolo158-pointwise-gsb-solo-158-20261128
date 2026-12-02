@@ -124,3 +124,56 @@ dialog label{display:block;margin:9px 0}
 #control-patches{margin:9px 0;display:grid;gap:7px}
 .control-patch-fields{display:grid;gap:5px;grid-template-columns:1fr;min-width:0}
 .control-patch-fields > :is(button,select,input){width:100%}
+
+/* Oil distribution order (分油单) */
+.oil-demo-btn{background:#d97769!important;border-color:#d97769!important;color:#fff9e7!important}
+.oil-panel{padding:14px 16px;background:var(--paper);border:1px solid #c9b89a;border-left:5px solid #b07a45;margin:13px 0;border-radius:5px}
+.oil-panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.oil-panel-head h3{font-size:16px;color:#5a3d22}
+.oil-sheet-link{font-size:12px;padding:6px 10px;border:1px solid var(--line);border-radius:4px;background:#fff;white-space:nowrap}
+.oil-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;margin:8px 0 12px}
+.oil-summary .oil-card{padding:8px 10px;background:#f3ece0;border:1px solid var(--line);border-radius:4px;min-width:0}
+.oil-summary .oil-card strong{display:block;font-size:15px;font-variant-numeric:tabular-nums;color:#4a3318;overflow-wrap:anywhere}
+.oil-summary .oil-card small{display:block;font-size:10px;color:var(--soft);margin-top:2px}
+.oil-summary .oil-rationale{grid-column:1/-1;font-size:12px;line-height:1.6;color:#5c4a33;background:#faf5ea;border:1px dashed #c9b89a;border-radius:4px;padding:8px 10px}
+.oil-verify-grid{display:grid;grid-template-columns:minmax(260px,380px) minmax(240px,1fr);gap:16px;align-items:start}
+.oil-verify-form label{margin:7px 0;font-size:12px}
+.oil-mark-picker{border:1px solid var(--line);border-radius:4px;padding:8px;background:#fbf8f1;margin:8px 0}
+.oil-mark-title{display:block;font-size:11px;color:var(--soft);margin-bottom:6px}
+.oil-mark-buttons{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.oil-mark-target{font-size:11px;padding:6px 8px}
+.oil-mark-target.active{background:#e7d9c2;border-color:#b07a45;color:#4a3318;font-weight:650}
+.oil-coords{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.oil-coords label{font-size:10px;margin:0}
+.oil-coords input{padding:5px 6px;font-size:12px}
+.oil-review-row{display:grid;grid-template-columns:120px 1fr;gap:8px}
+.oil-verify-button{width:100%;margin-top:10px;background:#276452!important;border-color:#276452!important}
+.oil-notice{font-size:12px;min-height:18px;margin-top:7px;color:#326a56;white-space:pre-wrap}
+.oil-notice.error{color:#a74432}
+.oil-viewer-wrap{min-width:0}
+.oil-viewer{position:relative;background:var(--stage);border:1px solid #68617f;border-radius:3px;display:grid;place-items:center;min-height:120px;padding:8px;overflow:hidden}
+.oil-figure{position:relative;width:100%;max-width:520px}
+.oil-figure img{width:100%;height:auto;display:block;image-rendering:pixelated}
+.oil-figure canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.oil-viewer-hint{font-size:11px;color:var(--soft);margin-top:6px}
+.oil-verdict{border-radius:5px;padding:12px 14px;margin:12px 0;border:1px solid var(--line)}
+.oil-verdict.signed{background:#e8f3ea;border-color:#9cc7a8}
+.oil-verdict.rejected{background:#fbeae7;border-color:#ddaa9f}
+.oil-verdict.pending{background:#fdf4e0;border-color:#e0c487}
+.oil-badge{display:inline-block;font-size:13px;font-weight:700;padding:3px 12px;border-radius:20px;margin-bottom:6px;color:#fff}
+.oil-badge.signed{background:#276452}
+.oil-badge.rejected{background:#a74432}
+.oil-badge.pending{background:#a9791f}
+.oil-headline{font-size:13px;line-height:1.6;color:var(--ink)}
+.oil-check-table{width:100%;border-collapse:collapse;font-size:11px;margin:8px 0}
+.oil-check-table th,.oil-check-table td{padding:4px 6px;border-top:1px solid var(--line);text-align:left;white-space:nowrap}
+.oil-check-table th{color:var(--soft);font-weight:600}
+.oil-ok{color:#276452;font-weight:700}
+.oil-bad{color:#a74432;font-weight:700}
+.oil-warn{color:#a9791f;font-weight:700}
+.oil-history-block{margin-top:12px;font-size:12px}
+.oil-history-item{padding:8px 10px;border:1px solid var(--line);border-radius:4px;margin-bottom:6px;background:#fbf9f4;cursor:pointer}
+.oil-history-item .oil-hist-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.oil-history-item small{color:var(--soft)}
+.oil-history-item[aria-pressed=true]{border-color:#b07a45;background:#f6ecdd}
+@media(max-width:1100px){.oil-verify-grid{grid-template-columns:1fr}}

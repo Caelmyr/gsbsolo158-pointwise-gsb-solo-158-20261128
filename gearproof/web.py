@@ -19,11 +19,12 @@ from .restore import create_restored_survey, receipt
 from .survey_index import GROUPS, REVIEW_OPTIONS, event_timeline, search_saved
 from .operations import TOOLS, compute, known_operation, reproduce
 from .colour import inspect_point
+from . import oil_bench, oil_order
 from .render import LAYERS, PALETTES, inspection_view, png_bytes, result_image
 from .reviews import change_status, review_directory
 from .spot_sheet import contact_sheet, replay_spots
 from .store import BrokenEvidence, MissingRecord, StaleRecord, WorkspaceStore
-from .values import InputError, boolean, integer, mapping, sequence, text_value
+from .values import InputError, boolean, integer, mapping, record_id, sequence, text_value
 
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
@@ -122,6 +123,19 @@ def create_app(data_root=None):
     @app.post("/api/workspaces/demo")
     def demo():
         workspace = store.create_demo(TRAINING_SOURCE, TRAINING_LABEL, "Synthetic tooth section and gear witness photographs", survey_frames())
+        return jsonify(workspace)
+
+    @app.post("/api/workspaces/oil-demo")
+    def oil_demo():
+        frame = oil_bench.bench_frame(
+            (13, 13, 102), name="GP-158 · 原试定时流 13/13/102 格",
+            notes="Synthetic GP-158 oil-distribution bench: rows 36/51/66, columns 20-137, marks (21,86)/(138,86).")
+        workspace = store.create_demo(
+            "gearproof-gp158-oil-bench-v1",
+            "GP-158 · 分油舌教学台（三尺集油）",
+            "158x100 teaching bench with left/right/bypass collection rulers",
+            [frame],
+        )
         return jsonify(workspace)
 
     @app.get("/api/workspaces/<workspace_id>")
@@ -249,6 +263,91 @@ def create_app(data_root=None):
     @app.post("/api/results/<result_id>/review")
     def evidence_review(result_id):
         return jsonify(change_status(store, result_id, payload())), 201
+
+    def oil_point(prefix, source):
+        raw = source.get(prefix + "_point")
+        if raw is not None and raw != "":
+            if isinstance(raw, str):
+                try:
+                    raw = json.loads(raw)
+                except ValueError as exc:
+                    raise InputError(f"{prefix} mark point must be an [x, y] pair.") from exc
+            if not isinstance(raw, (list, tuple)) or len(raw) != 2:
+                raise InputError(f"{prefix} mark point must be an [x, y] pair.")
+            return [int(round(float(raw[0]))), int(round(float(raw[1])))]
+        x, y = source.get(prefix + "_x"), source.get(prefix + "_y")
+        if x is not None and y is not None and str(x) != "" and str(y) != "":
+            return [int(round(float(x))), int(round(float(y)))]
+        return None
+
+    def oil_verify_parameters(source):
+        params = {}
+        for key in ("bench_point", "supply_point", "mark_rgb_tolerance", "mark_channel_tolerance"):
+            value = source.get(key)
+            if value is not None and value != "":
+                params[key] = value
+        bench = oil_point("bench", source)
+        supply = oil_point("supply", source)
+        if bench is not None:
+            params["bench_point"] = bench
+        if supply is not None:
+            params["supply_point"] = supply
+        return params
+
+    @app.get("/api/results/<result_id>/oil-verifications")
+    def oil_verifications_list(result_id):
+        store.find_result(result_id)
+        return jsonify(verifications=store.list_oil_verifications(result_id))
+
+    @app.get("/api/results/<result_id>/oil-sheet.png")
+    def oil_sheet(result_id):
+        result = store.find_result(result_id)
+        handles = store.verify_result_sources(result)
+        original = store.load_frame(handles[0]) if handles else None
+        data = oil_bench.order_sheet_png(result.report, original)
+        response = make_response(data)
+        response.mimetype = "image/png"
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.post("/api/results/<result_id>/oil-verify")
+    def oil_verify(result_id):
+        result = store.find_result(result_id)
+        if result.operation != "oil-distribution-order":
+            raise InputError("This saved finding is not an oil distribution order (分油单).")
+        store.verify_result_sources(result)
+
+        if request.files.get("photo") is not None:
+            reviewer = text_value(request.form.get("reviewer", ""), "Inspector initials", 50)
+            note = text_value(request.form.get("note", ""), "Verification note", 700, required=False)
+            photo = field("photo", "a return collection photo", required=True)
+            mask = field("support", "a detector-support mask")
+            metadata = {
+                "name": request.form.get("name", "GP-158 return collection photo"),
+                "instrument": request.form.get("instrument", "GP-158 teaching bench"),
+                "specimen_kind": "coupon", "specimen_part": "inspection-rail",
+                "light_mode": "reflected", "orientation": "upright",
+                "mm_per_pixel": request.form.get("mm_per_pixel", 0.02),
+            }
+            frame = from_upload(photo, metadata, support_upload=mask)
+            capture = store.add_capture(result.workspace_id, frame)
+            capture_id = capture.id
+            verify_params = oil_verify_parameters(request.form)
+        else:
+            data = payload()
+            reviewer = text_value(data.get("reviewer", ""), "Inspector initials", 50)
+            note = text_value(data.get("note", ""), "Verification note", 700, required=False)
+            capture_id = record_id(data.get("capture_id"), "Return capture")
+            capture = store.find_capture(capture_id, result.workspace_id)
+            frame = store.load_frame(capture)
+            verify_params = oil_verify_parameters(data)
+
+        source_handles = [store.find_capture(cid, result.workspace_id) for cid in result.captures]
+        reference_frame = store.load_frame(source_handles[0]) if source_handles else None
+        verdict = oil_order.verify_return(result.report, frame, verify_params, reference_frame=reference_frame)
+        record = store.add_oil_verification(
+            result, capture_id, verdict["status"], reviewer, note or "", verdict)
+        return jsonify(verification=record, verdict=verdict), 201
 
     @app.get("/api/results/<result_id>/table.csv")
     def evidence_table(result_id):

@@ -18,6 +18,7 @@
     <div class="mast-actions">
       <button id="new-survey">New survey</button>
       <button id="open-demo" class="primary">Open mesh coupon GP-6</button>
+      <button id="open-oil-demo" class="primary oil-demo-btn">Open GP-158 oil bench</button>
     </div>
   </header>
   <main class="workspace">
@@ -84,6 +85,69 @@
               <button id="retake-result" type="button">Request retake</button>
             </form>
             <div id="status-history"></div>
+          </section>
+          <section id="oil-order-panel" class="oil-panel" hidden>
+            <div class="oil-panel-head">
+              <h3>分油单 · Oil distribution order</h3>
+              <a id="oil-sheet-link" class="oil-sheet-link" download="gearproof-oil-order.png">Download 分油单 PNG</a>
+            </div>
+            <div id="oil-order-summary" class="oil-summary"></div>
+            <div class="oil-verify-grid">
+              <div class="oil-verify-form">
+                <label>Return photo source
+                  <select id="oil-return-source">
+                    <option value="capture">Imported return capture in this survey</option>
+                    <option value="upload">Upload a new return photo + support</option>
+                  </select>
+                </label>
+                <div id="oil-capture-choice">
+                  <label>Return collection photo
+                    <select id="oil-return-capture"></select>
+                  </label>
+                </div>
+                <div id="oil-upload-choice" hidden>
+                  <label>Return photo (PNG/JPEG)
+                    <input id="oil-return-photo" type="file" accept=".png,.tif,.tiff,.jpg,.jpeg,.webp" required>
+                  </label>
+                  <label>Detector support mask (optional, monochrome)
+                    <input id="oil-return-support" type="file" accept=".png,.tif,.tiff">
+                  </label>
+                </div>
+                <div class="oil-mark-picker">
+                  <span class="oil-mark-title">Click the two marks on the photo (or edit coordinates):</span>
+                  <div class="oil-mark-buttons">
+                    <button type="button" id="oil-mark-bench" class="oil-mark-target active">台号标 bench (21,86)</button>
+                    <button type="button" id="oil-mark-supply" class="oil-mark-target">供油标记 supply (138,86)</button>
+                  </div>
+                  <div class="oil-coords">
+                    <label>bench x<input id="oil-bench-x" type="number" min="0" max="157" step="1"></label>
+                    <label>bench y<input id="oil-bench-y" type="number" min="0" max="99" step="1"></label>
+                    <label>supply x<input id="oil-supply-x" type="number" min="0" max="157" step="1"></label>
+                    <label>supply y<input id="oil-supply-y" type="number" min="0" max="99" step="1"></label>
+                  </div>
+                </div>
+                <div class="oil-review-row">
+                  <label>Inspector initials<input id="oil-reviewer" maxlength="50" placeholder="QC"></label>
+                  <label>Notes<input id="oil-note" maxlength="700" placeholder="Shift / bench / supply round"></label>
+                </div>
+                <button id="oil-verify-run" type="button" class="primary oil-verify-button">Verify finding · 签收核验</button>
+                <p id="oil-verify-notice" class="oil-notice" aria-live="polite"></p>
+              </div>
+              <div class="oil-viewer-wrap">
+                <div class="oil-viewer" id="oil-viewer">
+                  <div id="oil-figure" class="oil-figure">
+                    <img id="oil-return-image" alt="Return collection photo with mark clicks">
+                    <canvas id="oil-return-canvas" aria-label="Click a bench or supply mark"></canvas>
+                  </div>
+                </div>
+                <p class="oil-viewer-hint" id="oil-viewer-hint">Choose a return photo to read its three rulers.</p>
+              </div>
+            </div>
+            <div id="oil-verify-result"></div>
+            <details class="oil-history-block" open>
+              <summary>Verification history · 回验记录</summary>
+              <div id="oil-verify-history"></div>
+            </details>
           </section>
           <div class="downloads">
             <button id="reproduce-result">Reproduce from captures</button>

@@ -49,6 +49,14 @@ CREATE TABLE IF NOT EXISTS spot(
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS spots_by_capture ON spot(capture_id);
+CREATE TABLE IF NOT EXISTS oil_verification(
+  id TEXT PRIMARY KEY, result_id TEXT NOT NULL REFERENCES result(id),
+  workspace_id TEXT NOT NULL REFERENCES workspace(id),
+  capture_id TEXT NOT NULL REFERENCES capture(id),
+  status TEXT NOT NULL, reviewer TEXT NOT NULL, note TEXT NOT NULL,
+  verdict TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS oil_verifications_by_result ON oil_verification(result_id);
 """
 
 
@@ -463,3 +471,38 @@ class WorkspaceStore:
         with closing(self.connect()) as conn:
             rows = conn.execute("SELECT * FROM review WHERE result_id=? ORDER BY revision", (result.id,)).fetchall()
         return [dict(row) for row in rows]
+
+    def add_oil_verification(self, result, capture_id, status, reviewer, note, verdict):
+        identity = uuid4().hex
+        stamp = now_iso()
+        with self.transaction() as conn:
+            conn.execute(
+                "INSERT INTO oil_verification VALUES (?,?,?,?,?,?,?,?,?)",
+                (identity, result.id, result.workspace_id, capture_id, status,
+                 reviewer, note or "", json_text(verdict), stamp),
+            )
+        return self.get_oil_verification(identity)
+
+    def get_oil_verification(self, verification_id):
+        key = record_id(verification_id, "Oil verification")
+        with closing(self.connect()) as conn:
+            row = conn.execute("SELECT * FROM oil_verification WHERE id=?", (key,)).fetchone()
+        if row is None:
+            raise MissingRecord("The oil verification no longer exists.")
+        item = dict(row)
+        item["verdict"] = json.loads(item["verdict"])
+        return item
+
+    def list_oil_verifications(self, result_id):
+        result = self.find_result(result_id)
+        with closing(self.connect()) as conn:
+            rows = conn.execute(
+                "SELECT * FROM oil_verification WHERE result_id=? ORDER BY created_at DESC,id",
+                (result.id,),
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            item["verdict"] = json.loads(item["verdict"])
+            items.append(item)
+        return items
